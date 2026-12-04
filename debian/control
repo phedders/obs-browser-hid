@@ -1,7 +1,7 @@
 Source: obs-browser-hid
 Section: video
 Priority: optional
-Maintainer: Paul Hedderly <paul+github@.mjr.org>
+Maintainer: Paul Hedderly <paul+github@mjr.org>
 Build-Depends:
  debhelper-compat (= 13),
  cmake,

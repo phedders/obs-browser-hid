@@ -93,7 +93,7 @@ mv "$tmp" packaging/ws-obs.1
 current_version=$(sed -n '1s/.*(\([^)]*\)).*/\1/p' debian/changelog)
 if [ "$current_version" != "$version" ]; then
     maintainer=$(dpkg-parsechangelog -SMaintainer 2>/dev/null ||
-        printf 'Paul Hedderly <paul+github@.mjr.org>')
+        printf 'Paul Hedderly <paul+github@mjr.org>')
     {
         printf 'obs-browser-hid (%s) unstable; urgency=medium\n\n' "$version"
         printf '  * New upstream release.\n\n'

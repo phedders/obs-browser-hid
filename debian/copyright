@@ -2,7 +2,7 @@ Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: obs-browser-hid
 
 Files: *
-Copyright: 2026 Paul Hedderly <paul+github@.mjr.org>
+Copyright: 2026 Paul Hedderly <paul+github@mjr.org>
 License: GPL-2.0-or-later
 
 Files: obs-websocket-api.h
