@@ -31,7 +31,7 @@ jobs:
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             build-essential pkg-config cmake \
             libxkbcommon-dev qt6-base-dev libobs-dev \
-            cargo rustc
+            cargo rustc debhelper devscripts dpkg-dev fakeroot
 
       - name: Check version metadata
         run: scripts/check-version.sh
@@ -41,3 +41,6 @@ jobs:
 
       - name: Test ws-obs client
         run: cargo test --locked --manifest-path ws-obs-client/Cargo.toml
+
+      - name: Build Debian packages
+        run: make deb
