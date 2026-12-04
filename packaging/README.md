@@ -39,7 +39,7 @@ make srpm           # SRPM in dist/
 make version NEW_VERSION=0.2.0
 make tag
 make push
-make release
+make release        # alias for push: CI builds and publishes
 ```
 
 `make build`/`make deb` use installed OBS 33 headers by default. For a source
@@ -49,10 +49,57 @@ tree:
 make build OBS_USE_SYSTEM_LIBS=OFF OBS_STUDIO_DIR=/path/to/obs-studio
 ```
 
-`make release` requires a clean tree, an `origin` remote and an authenticated
-GitHub CLI (`gh auth login`). It builds the Debian and RPM artifacts, creates
-and pushes tag `vX.Y.Z`, then creates/updates the GitHub release with the
-`.deb` and `.src.rpm` files. Use `make remote URL=...` once to set `origin`.
+`make release` creates tag `vX.Y.Z` if needed and pushes HEAD plus the tag.
+It does not build locally; `.github/workflows/release.yml` builds and
+publishes. A clean tree and an `origin` remote are required.
+
+## GitHub Actions release
+
+Pushing a `v*` tag runs `.github/workflows/release.yml`:
+
+- **check** — verifies `VERSION` matches the tag and the version-bearing
+  files agree (`scripts/check-version.sh`).
+- **debian** — `debian:unstable` container with `libobs-dev`; builds both
+  `.deb` packages.
+- **rpm** — openSUSE Tumbleweed container with `obs-studio-devel` (OBS 33);
+  builds the SRPM and, when OBS development files are available, both binary
+  RPMs. If `obs-studio-devel` is unavailable the SRPM is still published and
+  a warning is emitted.
+- **release** — creates/updates the GitHub Release with `dist/*.deb` and
+  `dist/*.rpm` (including the SRPM).
+- **repos** — rebuilds cumulative APT and RPM repositories from all release
+  assets and deploys them to GitHub Pages (skippable with the repository
+  variable `PUBLISH_REPOS=false`).
+
+Release procedure:
+
+```sh
+make version NEW_VERSION=0.1.1
+git add -A
+git commit -m "release 0.1.1"
+make release
+```
+
+One-time repository setup:
+
+- enable GitHub Actions;
+- set **Settings → Pages → Source** to **GitHub Actions** for the `repos`
+  job;
+- optional: add a passphrase-less `GPG_PRIVATE_KEY` secret to sign the
+  repositories; without it they are unsigned (`trusted=yes` /
+  `gpgcheck=0`);
+- optional: set the repository variable `PUBLISH_REPOS=false` to skip Pages.
+
+Repository URLs after deployment:
+
+- APT: `https://<owner>.github.io/<repo>/apt` (suite `stable`, component
+  `main`, arch `amd64`);
+- RPM: `https://<owner>.github.io/<repo>/rpm/x86_64`.
+
+The Debian packages are built on Debian unstable and the RPMs on openSUSE
+Tumbleweed; install them on compatible distributions. A tag that predates the
+workflow (for example the existing `v0.1.0`) will not trigger a run; bump the
+version and push a new tag.
 
 ## Version numbers
 

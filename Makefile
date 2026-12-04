@@ -5,7 +5,7 @@
 #   make deb                   two .deb packages in dist/
 #   make srpm                  source RPM in dist/
 #   make version NEW_VERSION=0.2.0
-#   make release               build, tag, push and publish a GitHub release
+#   make release               tag + push; GitHub Actions builds/publishes
 #
 # Use OBS_USE_SYSTEM_LIBS=OFF OBS_STUDIO_DIR=/path/to/obs-studio to build
 # against a local obs-studio source tree instead of installed OBS headers.
@@ -25,7 +25,6 @@ PREFIX    ?= /usr
 OBS_USE_SYSTEM_LIBS ?= ON
 OBS_STUDIO_DIR      ?= /home/prh/gits/obs-studio
 RPMBUILD            ?= rpmbuild
-GH                  ?= gh
 
 ifeq ($(OBS_USE_SYSTEM_LIBS),ON)
 CMAKE_OBS_FLAGS := -DOBS_USE_SYSTEM_LIBS=ON
@@ -36,7 +35,7 @@ CMAKE_OBS_FLAGS := -DOBS_USE_SYSTEM_LIBS=OFF \
 endif
 
 .PHONY: all help build plugin cli install clean dist deb source srpm \
-	version tag push release remote check-version check-clean check-remote check-gh
+	version tag push release remote check-version check-clean check-remote
 
 all: build
 
@@ -51,13 +50,13 @@ help:
 	  "  make install            install the plugin to $(PREFIX) (may need sudo)" \
 	  "  make version NEW_VERSION=x.y.z   update all version files" \
 	  "  make tag                create tag v$(VERSION) at HEAD" \
-	  "  make push               push HEAD and tag v$(VERSION) to origin" \
-	  "  make release            build deb+srpm, push, publish GitHub release" \
+	  "  make push               push HEAD + tag (triggers the release workflow)" \
+	  "  make release            alias for push; GitHub Actions builds/publishes" \
 	  "  make remote URL=...     set/replace the origin remote" \
 	  "  make clean              remove build/package artifacts" \
 	  "" \
 	  "Options: OBS_USE_SYSTEM_LIBS=$(OBS_USE_SYSTEM_LIBS) OBS_STUDIO_DIR=$(OBS_STUDIO_DIR)" \
-	  "         RPMBUILD=$(RPMBUILD) GH=$(GH)"
+	  "         RPMBUILD=$(RPMBUILD)"
 
 build: plugin cli
 
@@ -84,16 +83,6 @@ check-clean:
 check-remote:
 	@git remote get-url origin >/dev/null 2>&1 || { \
 		echo "error: no 'origin' remote; run: make remote URL=git@github.com:USER/REPO.git" >&2; \
-		exit 1; \
-	}
-
-check-gh:
-	@command -v $(GH) >/dev/null 2>&1 || { \
-		echo "error: GitHub CLI ($(GH)) is not installed" >&2; \
-		exit 1; \
-	}
-	@$(GH) auth status >/dev/null 2>&1 || { \
-		echo "error: $(GH) is not authenticated; run: $(GH) auth login" >&2; \
 		exit 1; \
 	}
 
@@ -151,20 +140,11 @@ push: check-remote check-clean check-version tag
 	git push origin HEAD
 	git push origin "v$(VERSION)"
 
-# Serial order: verify, build, tag/push, then publish the release.
-.NOTPARALLEL: release
-release: check-clean check-version check-remote check-gh deb srpm push
-	@if $(GH) release view "v$(VERSION)" >/dev/null 2>&1; then \
-		$(GH) release upload "v$(VERSION)" --clobber \
-			$(DIST)/*.deb $(DIST)/*.src.rpm; \
-		echo "updated GitHub release v$(VERSION)"; \
-	else \
-		$(GH) release create "v$(VERSION)" \
-			--title "obs-browser-hid $(VERSION)" \
-			--generate-notes \
-			$(DIST)/*.deb $(DIST)/*.src.rpm; \
-		echo "created GitHub release v$(VERSION)"; \
-	fi
+# Pushing the tag triggers .github/workflows/release.yml, which builds the
+# Debian/RPM packages and publishes the GitHub release (and, if enabled,
+# the APT/RPM repositories on GitHub Pages).
+release: push
+	@echo "Pushed tag v$(VERSION); GitHub Actions will build and publish the release."
 
 remote:
 	@test -n "$(URL)" || { \

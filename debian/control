@@ -8,6 +8,7 @@ Build-Depends:
  pkg-config,
  libxkbcommon-dev,
  qt6-base-dev,
+ libobs-dev,
  cargo,
  rustc,
 Standards-Version: 4.7.0

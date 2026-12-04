@@ -397,7 +397,7 @@ the client's frame cap.
 | `VERSION` | single source of truth for the project version (`0.1.0`) |
 | `manifest.json.in` | OBS 33 plugin manifest template (version from VERSION) |
 | `CMakeLists.txt` | standalone build (OBS tree or installed libobs, Qt6 Widgets, libxkbcommon) |
-| `Makefile` | build, package, tag/push and GitHub-release targets |
+| `Makefile` | build/package targets; tag/push triggers the GitHub Actions release |
 | `scripts/` | version sync/check helpers used by the Makefile |
 | `debian/` | Debian packaging for the plugin and `ws-obs` |
 | `packaging/rpm/` | RPM spec, SRPM helper and shared man page |
@@ -484,10 +484,26 @@ entry), the RPM spec and the `ws-obs` man page; CMake reads `VERSION` and
 generates the plugin manifest version. `make check-version` verifies the
 files agree. Release tags are `vX.Y.Z`.
 
-`make release` builds both formats, creates/pushes the tag, and publishes a
-GitHub release with the `.deb` and `.src.rpm` assets using `gh`; it requires
-a clean tree, an `origin` remote and `gh auth login`. `make remote URL=...`
-sets `origin`; `make push` only pushes HEAD and the tag.
+Releases are tag-driven. `make release` is an alias for `make push`: it
+creates tag `vX.Y.Z` if needed and pushes HEAD plus the tag. No package is
+built locally. `.github/workflows/release.yml` then:
+
+1. checks that `VERSION` matches the tag and the version-bearing files agree;
+2. builds both `.deb`s in a `debian:unstable` container with `libobs-dev`;
+3. builds the SRPM in an openSUSE Tumbleweed container with
+   `obs-studio-devel` (OBS 33), and the binary RPMs when that package is
+   available;
+4. creates/updates the GitHub Release with `dist/*.deb` and `dist/*.rpm`
+   (including the SRPM);
+5. rebuilds cumulative APT and RPM repositories from all release assets and
+   deploys them to GitHub Pages in the `repos` job.
+
+One-time setup: enable GitHub Actions and set **Settings → Pages → Source**
+to **GitHub Actions**. The `repos` job can be disabled with the repository
+variable `PUBLISH_REPOS=false`. Adding a passphrase-less `GPG_PRIVATE_KEY`
+secret signs the repositories; otherwise they are unsigned. A tag created
+before the workflow existed (the existing `v0.1.0`) does not trigger a run;
+bump the version and push a new tag.
 
 RPM automatic dependency generation will require the OBS shared libraries;
 OBS must satisfy those dependencies (normally the distro `obs-studio`

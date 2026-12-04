@@ -1,0 +1,227 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify VERSION and tag
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          scripts/check-version.sh
+          if [ "$version" != "${GITHUB_REF_NAME#v}" ]; then
+            echo "::error::VERSION ($version) does not match tag ${GITHUB_REF_NAME}"
+            exit 1
+          fi
+
+  debian:
+    name: Debian packages
+    needs: check
+    runs-on: ubuntu-latest
+    container:
+      image: debian:sid
+      options: --user root
+    steps:
+      # The JavaScript actions need git and Node.js inside the container.
+      - name: Install action dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates git nodejs
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install build dependencies
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential pkg-config cmake \
+            libxkbcommon-dev qt6-base-dev libobs-dev \
+            cargo rustc debhelper dpkg-dev fakeroot
+
+      - name: Build Debian packages
+        run: make deb
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: debian-packages
+          path: dist/*.deb
+          if-no-files-found: error
+          retention-days: 14
+
+  rpm:
+    name: RPM and SRPM
+    needs: check
+    runs-on: ubuntu-latest
+    container:
+      image: opensuse/tumbleweed
+      options: --user root
+    steps:
+      - name: Install action dependencies
+        run: |
+          zypper --non-interactive --gpg-auto-import-keys refresh
+          zypper --non-interactive install --no-recommends \
+            ca-certificates git nodejs
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install build dependencies
+        run: |
+          zypper --non-interactive install --no-recommends \
+            cmake gcc gcc-c++ make pkgconf-pkg-config libxkbcommon-devel \
+            'pkgconfig(Qt6Widgets)' cargo rust rpm-build
+
+      - name: Build SRPM and, when possible, binary RPMs
+        run: |
+          set -euo pipefail
+
+          # Tumbleweed carries OBS 33 in obs-studio-devel. If that package is
+          # unavailable, publish the SRPM anyway instead of failing the run.
+          have_obs=0
+          if zypper --non-interactive --gpg-auto-import-keys install --no-recommends obs-studio-devel; then
+            have_obs=1
+          else
+            echo "::warning::obs-studio-devel is unavailable; publishing the SRPM without binary RPMs"
+          fi
+
+          make srpm
+          if [ "$have_obs" -eq 1 ]; then
+            rpmbuild --define "_topdir $PWD/packaging/rpm/rpmbuild" \
+              --rebuild packaging/rpm/rpmbuild/SRPMS/obs-browser-hid-*.src.rpm
+            cp packaging/rpm/rpmbuild/RPMS/*/obs-browser-hid-[0-9]*.rpm dist/
+            cp packaging/rpm/rpmbuild/RPMS/*/ws-obs-[0-9]*.rpm dist/
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rpm-packages
+          path: |
+            dist/*.rpm
+            dist/*.src.rpm
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish GitHub release
+    needs: [check, debian, rpm]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum -- *.deb *.rpm > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Publish release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ github.ref_name }}
+          generate_release_notes: true
+          fail_on_unmatched_files: false
+          files: |
+            dist/*.deb
+            dist/*.rpm
+            dist/SHA256SUMS
+
+  # Rebuild cumulative APT and RPM repositories from all release assets and
+  # deploy them to GitHub Pages.
+  #
+  # One-time setup:
+  #   Settings -> Pages -> Source: GitHub Actions
+  # Optional signing:
+  #   add a passphrase-less GPG_PRIVATE_KEY repository secret
+  # To disable the repositories:
+  #   set the repository variable PUBLISH_REPOS=false
+  repos:
+    name: Publish APT/RPM repositories
+    needs: release
+    if: startsWith(github.ref, 'refs/tags/v') && vars.PUBLISH_REPOS != 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install repository tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            dpkg-dev apt-utils createrepo-c gnupg gzip ca-certificates
+
+      - name: Download all release packages
+        run: |
+          set -euo pipefail
+          mkdir -p downloads
+          mapfile -t tags < <(gh release list --limit 1000 --json tagName --jq '.[].tagName')
+          for tag in "${tags[@]}"; do
+            gh release download "$tag" --pattern '*.deb' \
+              --dir downloads --clobber || true
+            gh release download "$tag" --pattern '*.x86_64.rpm' \
+              --dir downloads --clobber || true
+          done
+          find downloads -maxdepth 1 -type f -printf '%f\n' | sort
+
+      - name: Build APT repository
+        run: packaging/repo/build-apt-repo.sh downloads public
+
+      - name: Build RPM repository if binary RPMs exist
+        run: |
+          set -euo pipefail
+          if find downloads -maxdepth 1 -name '*.x86_64.rpm' -print -quit | grep -q .; then
+            packaging/repo/build-rpm-repo.sh downloads public
+          else
+            echo "No binary RPMs were published; skipping the RPM repository."
+          fi
+
+      - name: Sign repository metadata
+        run: packaging/repo/sign-repos.sh public
+
+      - name: Write landing page
+        run: packaging/repo/write-index.sh public "${GITHUB_REPOSITORY}"
+
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+
+      - id: deployment
+        uses: actions/deploy-pages@v4

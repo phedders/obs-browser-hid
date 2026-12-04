@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ubuntu-latest
+    container:
+      image: debian:unstable
+      options: --user root
+    steps:
+      # The container needs git and Node.js before the JavaScript actions
+      # (checkout, upload-artifact) can run.
+      - name: Install action dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates git nodejs
+
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential pkg-config cmake \
+            libxkbcommon-dev qt6-base-dev libobs-dev \
+            cargo rustc
+
+      - name: Check version metadata
+        run: scripts/check-version.sh
+
+      - name: Build plugin and client
+        run: make build
+
+      - name: Test ws-obs client
+        run: cargo test --locked --manifest-path ws-obs-client/Cargo.toml

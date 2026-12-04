@@ -1,4 +1,7 @@
-# obs-browser-hid
+# Browser HID
+
+> The repository is named `obs-browser-hid` for historical continuity; the
+> plugin's user-facing name is **Browser HID**.
 
 An OBS Studio plugin that lets you send **keyboard input, text and mouse
 clicks to a named browser source over WebSocket**, using the built-in
@@ -316,7 +319,7 @@ The shortest path:
 make build              # plugin + ws-obs (installed OBS 33)
 make deb                # two .deb packages in dist/
 make srpm               # SRPM in dist/
-make release            # build + tag + push + GitHub release
+make release            # tag + push; GitHub Actions builds/publishes
 ```
 
 `make` uses the installed OBS 33 headers/libraries by default. Use
@@ -348,6 +351,12 @@ Ready-made `.deb` and RPM packaging (separate plugin and `ws-obs` packages)
 is documented in [`packaging/README.md`](packaging/README.md). Versions are
 driven by the `VERSION` file (`0.1.0`); use `make version NEW_VERSION=...`
 to bump all files.
+
+Tag pushes (`v*`) are built and published by the GitHub Actions release
+workflow: Debian packages, RPM/SRPM, a GitHub Release, and optional APT/RPM
+repositories on GitHub Pages. See
+[`packaging/README.md`](packaging/README.md#github-actions-release) for the
+one-time Pages setup and release procedure.
 
 ## Limitations / caveats
 
